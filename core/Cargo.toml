@@ -1,0 +1,13 @@
+[package]
+name = "mrkdwn-core"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+walkdir = "2"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+unicode-segmentation = "1"
