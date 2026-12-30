@@ -363,18 +363,18 @@ mod tests {
     #[test]
     fn addresses() {
         for (typed, want) in [
-            ("http://10.3.3.3:8888", "http://10.3.3.3:8888/v1"),
+            ("http://192.168.1.20:8888", "http://192.168.1.20:8888/v1"),
             (" https://a.example/openai/v1/chat/completions ", "https://a.example/openai/v1"),
             ("http://nas:8000/v1/", "http://nas:8000/v1"),
             ("HTTP://[::1]:80/api", "http://[::1]:80/api"),
         ] {
             assert_eq!(check_address(typed).unwrap(), want);
         }
-        for bad in ["10.3.3.3:8888", "http://example.com/v1", "http://8.8.8.8/v1", "http://127.0.0.1.evil.com", "http://134744072", "http://0x08080808", "https://u:p@a.b/v1", "https://a.b/v1?key=1", "ftp://nas/", "https://"] {
+        for bad in ["192.168.1.20:8888", "http://example.com/v1", "http://8.8.8.8/v1", "http://127.0.0.1.evil.com", "http://134744072", "http://0x08080808", "https://u:p@a.b/v1", "https://a.b/v1?key=1", "ftp://nas/", "https://"] {
             assert!(check_address(bad).is_err(), "{bad}");
         }
-        assert!(on_this_computer("http://127.0.0.1:8888/v1") && !on_this_computer("http://10.3.3.3/v1"));
-        assert!(on_home_network("http://10.3.3.3:8888/v1") && !on_home_network("https://api.openai.com/v1"));
+        assert!(on_this_computer("http://127.0.0.1:8888/v1") && !on_this_computer("http://192.168.1.20/v1"));
+        assert!(on_home_network("http://192.168.1.20:8888/v1") && !on_home_network("https://api.openai.com/v1"));
         for p in PROVIDERS.iter().filter(|p| !p.address.is_empty()) {
             assert_eq!(check_address(p.address).unwrap(), p.address);
         }
