@@ -1,5 +1,8 @@
 # Mrkdwn
 
+[![Release](https://img.shields.io/github/v/release/jamez243/mrkdwn)](https://github.com/jamez243/mrkdwn/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/jamez243/mrkdwn)](LICENSE)
+
 <img src="assets/icon.png" alt="Mrkdwn icon" width="112">
 
 A small notes app for plain Markdown files, written in Rust from the core to the window. It has no web view.

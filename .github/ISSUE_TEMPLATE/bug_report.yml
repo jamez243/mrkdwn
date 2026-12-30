@@ -1,0 +1,27 @@
+name: Something is broken
+description: Mrkdwn does something wrong, or stops.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Say what you did, what you expected and what you got. A picture helps.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Mrkdwn version
+      description: The name of the installer you ran.
+      placeholder: 1.0.2
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press Win+R and run `winver`.
+      placeholder: Windows 11 25H2
+    validations:
+      required: true
