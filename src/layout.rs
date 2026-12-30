@@ -218,14 +218,15 @@ impl Shaper<'_> {
     }
 
     fn small(&self, text: &str, size: f32, color: Hsla, mono: bool) -> ShapedLine {
-        let tone = Tone { size, weight: FontWeight::NORMAL, color, mono, strike: false };
+        let weight = if mono { self.look.mono_weight } else { self.look.weight };
+        let tone = Tone { size, weight, color, mono, strike: false };
         let text = SharedString::from(text.to_string());
         let run = self.run(text.len(), &tone);
         self.window.text_system().shape_line(text, px(size), &[run], None)
     }
 
     fn body(&self) -> Tone {
-        Tone { size: self.look.size, weight: FontWeight::NORMAL, color: self.look.text, mono: false, strike: false }
+        Tone { size: self.look.size, weight: self.look.weight, color: self.look.text, mono: false, strike: false }
     }
 
     /// Shapes `row[src]`. `caret` shows the symbols that it touches.
@@ -289,6 +290,9 @@ impl Shaper<'_> {
             }
             if style.code {
                 run.font.family = self.look.mono.clone();
+                if !style.bold {
+                    run.font.weight = self.look.mono_weight;
+                }
                 run.background_color = Some(self.look.panel);
             }
             if style.strike || tone.strike {
@@ -384,7 +388,7 @@ impl Shaper<'_> {
             }
             Kind::Table { aligns, cells } => self.table(text, row, aligns, cells, caret, left, width, &mut laid),
             Kind::Code => {
-                let tone = Tone { mono: true, size: em * 0.92, ..self.body() };
+                let tone = Tone { mono: true, weight: self.look.mono_weight, size: em * 0.92, ..self.body() };
                 laid.pieces.push(self.piece(text, content, &none, None, &[], tone, point(left, px(0.)), Some(width), TextAlign::Left));
                 laid.height = laid.pieces[0].height();
             }
@@ -471,6 +475,7 @@ impl Shaper<'_> {
         let hide = fence && !group.open;
         let tone = Tone {
             mono: true,
+            weight: self.look.mono_weight,
             size: em * 0.88,
             color: if hide {
                 transparent_black()

@@ -1,4 +1,5 @@
 //! Runs other programs: git, and the command line tools of AI services.
+use ai_providers::Server;
 use std::{
     io::{Read, Write},
     path::Path,
@@ -139,34 +140,46 @@ pub fn sync(folder: &Path, state: &Git) -> Result<String, String> {
 
 // ---- AI edits
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Helper {
-    Claude,
-    Codex,
-    OpenCode,
-    Ollama,
+/// Command line tools that bring their own sign-in: id, name, program.
+pub const TOOLS: [(&str, &str, &str); 3] =
+    [("claude-code", "Claude Code", "claude"), ("codex", "Codex", "codex"), ("opencode", "OpenCode", "opencode")];
+
+pub fn installed(tool: &str) -> bool {
+    TOOLS.iter().any(|t| t.0 == tool && find(t.2).is_some())
 }
 
-impl Helper {
-    pub const ALL: [Helper; 4] = [Helper::Claude, Helper::Codex, Helper::OpenCode, Helper::Ollama];
+/// The name of a tool or a provider.
+pub fn service_name(id: &str) -> &'static str {
+    TOOLS.iter().find(|t| t.0 == id).map(|t| t.1).or(ai_providers::find(id).map(|p| p.name)).unwrap_or("AI")
+}
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Helper::Claude => "Claude",
-            Helper::Codex => "Codex",
-            Helper::OpenCode => "OpenCode",
-            Helper::Ollama => "Ollama",
-        }
-    }
+const RULES: &str = "Change the Markdown note as asked. Reply with the full new note and nothing else: \
+     no comments before or after it, and no code fence around it.";
 
-    fn program(self) -> &'static str {
-        match self {
-            Helper::Claude => "claude",
-            Helper::Codex => "codex",
-            Helper::OpenCode => "opencode",
-            Helper::Ollama => "ollama",
-        }
-    }
+/// Sends the note and the request to a service and returns the new note. The
+/// service gets text only: it is not asked to touch any file.
+pub fn edit(service: &str, server: &Server, key: &str, note: &str, request: &str) -> Result<String, String> {
+    let limit = Duration::from_secs(600);
+    let text = format!("What to do: {request}\n\n--- NOTE ---\n{note}");
+    let answer = match TOOLS.iter().find(|t| t.0 == service) {
+        Some((_, name, program)) => ask_tool(name, program, &format!("{RULES} Do not use tools or files.\n\n{text}"), limit)?,
+        None => ai_providers::ask(service, server, key, RULES, &text, limit)?,
+    };
+    let answer = unfence(&answer);
+    if answer.is_empty() { Err("the answer was empty".into()) } else { Ok(format!("{answer}\n")) }
+}
+
+fn ask_tool(name: &str, program: &str, text: &str, limit: Duration) -> Result<String, String> {
+    let path = find(program).ok_or(format!("{name} is not installed, or not on the PATH"))?;
+    let mut c = command(&path.to_string_lossy());
+    c.current_dir(std::env::temp_dir());
+    match program {
+        "claude" => c.args(["--print"]),
+        "codex" => c.args(["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-"]),
+        _ => c.args(["run"]),
+    };
+    let answer = clean(&run(c, Some(text), limit)?);
+    Ok(answer.rsplit_once("</think>").map_or(answer.as_str(), |(_, a)| a).trim().to_string())
 }
 
 /// Full path of a program on the PATH, with the endings Windows allows.
@@ -175,29 +188,6 @@ fn find(program: &str) -> Option<std::path::PathBuf> {
     let mut folders: Vec<_> = std::env::split_paths(&std::env::var_os("PATH")?).collect();
     folders.extend(dirs::home_dir().map(|h| h.join(".local").join("bin")));
     folders.iter().flat_map(|f| endings.iter().map(move |e| f.join(format!("{program}{e}")))).find(|p| p.is_file())
-}
-
-/// Sends the note and the request to the tool and returns the new note. The
-/// tool gets text only: it is not asked to touch any file.
-pub fn edit(helper: Helper, model: &str, note: &str, request: &str) -> Result<String, String> {
-    let path = find(helper.program()).ok_or(format!("{} is not installed, or not on the PATH", helper.name()))?;
-    let input = format!(
-        "Change the Markdown note below as asked. Reply with the full new note and nothing else: \
-         no comments before or after it, and no code fence around it. Do not use tools or files.\n\n\
-         What to do: {request}\n\n--- NOTE ---\n{note}"
-    );
-    let mut c = command(&path.to_string_lossy());
-    c.current_dir(std::env::temp_dir());
-    match helper {
-        Helper::Claude => c.args(["--print"]),
-        Helper::Codex => c.args(["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-"]),
-        Helper::OpenCode => c.args(["run"]),
-        Helper::Ollama => c.args(["run", model]),
-    };
-    let answer = clean(&run(c, Some(&input), Duration::from_secs(300))?);
-    let answer = answer.rsplit_once("</think>").map_or(answer.as_str(), |(_, a)| a).trim();
-    let answer = unfence(answer);
-    if answer.is_empty() { Err(format!("{} gave an empty answer", helper.name())) } else { Ok(format!("{answer}\n")) }
 }
 
 fn unfence(text: &str) -> &str {

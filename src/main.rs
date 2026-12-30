@@ -1,9 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! Mrkdwn: a notes app for plain Markdown files.
+mod ai;
 mod app;
 mod clip;
 mod code;
 mod editor;
+mod keys;
 mod layout;
 mod look;
 mod panels;

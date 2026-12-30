@@ -385,7 +385,6 @@ pub struct Settings {
     pub sidebar_width_px: f32,
     pub folders_enabled: bool,
     pub ignored_patterns: Vec<String>,
-    pub ollama_model: String,
     /// Copied text leaves out Markdown symbols.
     pub copy_as_plain_text: bool,
 }
@@ -402,7 +401,12 @@ pub struct ThemeChoice {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct FontChoice {
+    /// "system-sans", "serif", "monospace" or the name of an installed font.
     pub base_font_family: String,
+    pub base_font_weight: f32,
+    /// Empty for the usual one.
+    pub code_font_family: String,
+    pub code_font_weight: f32,
     pub base_font_size: f32,
     pub line_height: f32,
 }
@@ -415,7 +419,7 @@ impl Default for ThemeChoice {
 
 impl Default for FontChoice {
     fn default() -> Self {
-        FontChoice { base_font_family: "system-sans".into(), base_font_size: 15., line_height: 1.6 }
+        FontChoice { base_font_family: "system-sans".into(), base_font_weight: 400., code_font_family: String::new(), code_font_weight: 400., base_font_size: 15., line_height: 1.6 }
     }
 }
 
@@ -433,7 +437,6 @@ impl Default for Settings {
             sidebar_width_px: 256.,
             folders_enabled: true,
             ignored_patterns: IGNORED.iter().map(|s| s.to_string()).collect(),
-            ollama_model: "qwen3:8b".into(),
             copy_as_plain_text: false,
         }
     }
@@ -455,19 +458,26 @@ pub struct Config {
     pub window: Option<[f32; 4]>,
     pub maximized: bool,
     pub sidebar_hidden: bool,
+    /// The AI service. Not in the notes folder, which may be shared.
+    pub ai: ai_providers::Setup,
+}
+
+/// Where the app keeps what is its own.
+pub fn private_folder(data: &Path) -> PathBuf {
+    data.join("com.jamez243.mrkdwn")
 }
 
 impl Config {
     /// Reads our file. On the first start, the notes folder comes from Scratch.
     pub fn load(data: &Path) -> Config {
         let load = |p: PathBuf| serde_json::from_slice::<Config>(&fs::read(p).ok()?).ok();
-        load(data.join("com.jamez243.mrkdwn").join("config.json"))
+        load(private_folder(data).join("config.json"))
             .or_else(|| load(data.join("com.scratch.app").join("config.json")))
             .unwrap_or_default()
     }
 
     pub fn save(&self, data: &Path) -> io::Result<()> {
-        let folder = data.join("com.jamez243.mrkdwn");
+        let folder = private_folder(data);
         fs::create_dir_all(&folder)?;
         write(&folder.join("config.json"), &serde_json::to_string_pretty(self)?, false)
     }

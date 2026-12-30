@@ -16,12 +16,17 @@ pub enum Page {
     General,
     Editor,
     Git,
+    Ai,
     Shortcuts,
     About,
 }
 
-const PAGES: [(Page, &str); 5] =
-    [(Page::General, "General"), (Page::Editor, "Editor"), (Page::Git, "Git and AI"), (Page::Shortcuts, "Shortcuts"), (Page::About, "About")];
+const PAGES: [(Page, &str); 6] =
+    [(Page::General, "General"), (Page::Editor, "Editor"), (Page::Git, "Git"), (Page::Ai, "AI"), (Page::Shortcuts, "Shortcuts"), (Page::About, "About")];
+
+/// The fonts that are always there: value, name, and whether it is for code.
+pub const FONTS: &[(&str, &str, bool)] =
+    &[("system-sans", "Sans", false), ("serif", "Serif", false), ("monospace", "Mono", false), ("", "Mono", true)];
 
 const KEYS: &[(&str, &str)] = &[
     ("Ctrl+N", "New note"),
@@ -53,7 +58,7 @@ const KEYS: &[(&str, &str)] = &[
 
 impl App {
     /// One setting: name, short explanation, control.
-    fn line(&self, name: &str, about: &str, control: impl IntoElement, cx: &Context<Self>) -> Div {
+    pub fn line(&self, name: &str, about: &str, control: impl IntoElement, cx: &Context<Self>) -> Div {
         h_flex()
             .py_3()
             .gap_4()
@@ -131,6 +136,24 @@ impl App {
         });
     }
 
+    /// The name of a font, which opens the list of fonts, and its weight.
+    fn font(&self, code: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let f = &self.settings.editor_font;
+        let id = if code { "code font" } else { "text font" };
+        let (family, weight) = if code { (&f.code_font_family, f.code_font_weight) } else { (&f.base_font_family, f.base_font_weight) };
+        let name = FONTS.iter().find(|(value, _, for_code)| value == family && *for_code == code).map_or(family.clone(), |f| f.1.into());
+        let weights = [(400., "Regular"), (500., "Medium"), (600., "Semibold")];
+        h_flex()
+            .gap_1()
+            .child(Button::new(id).small().outline().label(name).icon(IconName::ChevronsUpDown).on_click(cx.listener(move |t, _, w, cx| t.open_fonts(code, w, cx))))
+            .child(div().w_2())
+            .children(weights.into_iter().enumerate().map(|(n, (value, label))| {
+                Button::new((id, n)).small().outline().label(label).selected(value == weight).on_click(cx.listener(move |t, _, w, cx| {
+                    t.change(w, cx, |s| *(if code { &mut s.editor_font.code_font_weight } else { &mut s.editor_font.base_font_weight }) = value)
+                }))
+            }))
+    }
+
     /// A number with smaller and bigger buttons.
     fn stepper(&self, id: &'static str, text: String, cx: &mut Context<Self>, step: fn(&mut Settings, f32)) -> impl IntoElement + use<> {
         h_flex()
@@ -193,12 +216,8 @@ impl App {
                 .child(self.line("Mode", "", self.choice("theme", &[("system", "System"), ("light", "Light"), ("dark", "Dark")], &s.theme.mode, cx, |s, v| s.theme.mode = v.into()), cx))
                 .child(self.themes("Light colors", false, cx))
                 .child(self.themes("Dark colors", true, cx))
-                .child(self.line(
-                    "Font",
-                    "",
-                    self.choice("font", &[("system-sans", "Sans"), ("serif", "Serif"), ("monospace", "Mono")], &s.editor_font.base_font_family, cx, |s, v| s.editor_font.base_font_family = v.into()),
-                    cx,
-                ))
+                .child(self.line("Text font", "", self.font(false, cx), cx))
+                .child(self.line("Code font", "", self.font(true, cx), cx))
                 .child(self.line("Text size", "", self.stepper("size", format!("{}", s.editor_font.base_font_size), cx, |s, d| {
                     s.editor_font.base_font_size = (s.editor_font.base_font_size + d).clamp(10., 32.)
                 }), cx))
@@ -226,7 +245,7 @@ impl App {
                     })),
                     cx,
                 ));
-                let body = if self.git.repository {
+                if self.git.repository {
                     let remote = self.git.remote.clone().unwrap_or("None".into());
                     body.child(self.line("Remote", &remote, Button::new("remote").small().outline().label("Change…").on_click(cx.listener(|t, _, w, cx| {
                         let now = t.git.remote.clone().unwrap_or_default();
@@ -243,17 +262,9 @@ impl App {
                         let Some(root) = t.store.as_ref().map(|s| s.root.clone()) else { return };
                         t.work("Git", w, cx, move || run::git(&root, &["init"]).map(|_| "Git now tracks this folder.".into()), |t, s, w, cx| t.say(s, w, cx));
                     })), cx))
-                };
-                body.child(self.line(
-                    "Ollama model",
-                    "For AI edits on this computer. Claude, Codex and OpenCode use their own command line tools.",
-                    Button::new("model").small().outline().label(s.ollama_model.clone()).on_click(cx.listener(|t, _, w, cx| {
-                        let now = t.settings.ollama_model.clone();
-                        t.ask_text("Ollama model", &now, "qwen3:8b", "Save", w, cx, |t, name, w, cx| t.change(w, cx, |s| s.ollama_model = name));
-                    })),
-                    cx,
-                ))
+                }
             }
+            Page::Ai => self.ai_page(body, cx),
             Page::Shortcuts => body.children(KEYS.iter().map(|(keys, what)| {
                 h_flex()
                     .py_1p5()
@@ -271,12 +282,13 @@ impl App {
                 .child(div().text_lg().font_weight(FontWeight::BOLD).child(concat!("Mrkdwn ", env!("CARGO_PKG_VERSION"))))
                 .child("Markdown notes in plain files, in a window written in Rust.")
                 .child(div().text_color(muted).child("Made after Scratch by Eric Li, which has the MIT license. Mrkdwn does not update itself."))
-                .child(h_flex().gap_2().pt_2().child(Button::new("code").small().outline().label("Source code").on_click(|_, _, cx| cx.open_url("https://github.com/jamez243/scratchme/tree/mrkdwn"))).child(
+                .child(h_flex().gap_2().pt_2().child(Button::new("code").small().outline().label("Source code").on_click(|_, _, cx| cx.open_url("https://github.com/jamez243/mrkdwn"))).child(
                     Button::new("scratch").small().outline().label("Scratch").on_click(|_, _, cx| cx.open_url("https://github.com/erictli/scratch")),
                 )),
         };
         div()
             .id("settings")
+            .track_focus(&self.page_focus)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -290,7 +302,7 @@ impl App {
                             .justify_between()
                             .pb_3()
                             .child(div().text_xl().font_weight(FontWeight::BOLD).child("Settings"))
-                            .child(Button::new("done").ghost().small().icon(IconName::X).tooltip("Close").on_click(cx.listener(|t, _, _, cx| t.toggle_settings(cx)))),
+                            .child(Button::new("done").ghost().small().icon(IconName::X).tooltip("Close").on_click(cx.listener(|t, _, w, cx| t.toggle_settings(w, cx)))),
                     )
                     .child(tabs)
                     .child(body),

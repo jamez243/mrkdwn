@@ -5,7 +5,9 @@ use gpui::*;
 #[derive(Clone, PartialEq)]
 pub struct Look {
     pub font: SharedString,
+    pub weight: FontWeight,
     pub mono: SharedString,
+    pub mono_weight: FontWeight,
     pub size: f32,
     pub line_height: f32,
     pub theme: &'static Colors,

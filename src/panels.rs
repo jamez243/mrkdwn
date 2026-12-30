@@ -1,7 +1,7 @@
 //! Find bar, command palette and the small dialogs.
 use crate::{
     app::{self, App},
-    run::Helper,
+    settings_page::FONTS,
 };
 use gpui_kit_assets::IconName;
 use gpui::{prelude::*, *};
@@ -10,7 +10,7 @@ use gpui_component::{
     dialog::{DialogAction, DialogClose, DialogFooter},
     h_flex,
     input::{Input, InputEvent, InputState},
-    v_flex, ActiveTheme, Selectable, Sizable, WindowExt,
+    v_flex, ActiveTheme, Sizable, WindowExt,
 };
 use std::cell::Cell;
 
@@ -25,8 +25,15 @@ pub struct Palette {
     query: Entity<InputState>,
     at: usize,
     scroll: ScrollHandle,
+    /// Set when the list shows something else than notes and commands.
+    choices: Option<Vec<Choice>>,
+    /// Set for a list of models: whose. Then a typed name is a choice too.
+    models: Option<String>,
     _sub: Subscription,
 }
+
+/// Name, a word at the right side, and what it does.
+type Choice = (SharedString, SharedString, Pick);
 
 /// A question that needs a dialog.
 pub enum Ask {
@@ -38,14 +45,16 @@ pub enum Ask {
 }
 
 #[derive(Clone)]
-enum Pick {
+pub enum Pick {
     Note(String),
     Do(Box<dyn FnCommand>),
     Theme(&'static str),
+    Model { id: String, name: String },
+    Font { code: bool, name: String },
 }
 
 /// An action that can be copied.
-trait FnCommand {
+pub trait FnCommand {
     fn action(&self) -> Box<dyn Action>;
     fn copy(&self) -> Box<dyn FnCommand>;
 }
@@ -235,8 +244,36 @@ impl App {
             }
         });
         query.update(cx, |q, cx| q.focus(window, cx));
-        self.palette = Some(Palette { query, at: 0, scroll: ScrollHandle::new(), _sub: sub });
+        self.palette = Some(Palette { query, at: 0, scroll: ScrollHandle::new(), choices: None, models: None, _sub: sub });
         cx.notify();
+    }
+
+    pub fn open_fonts(&mut self, code: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let mut names = cx.text_system().all_font_names();
+        // Names with a dot or an @ are not meant to be picked.
+        names.retain(|n| !n.starts_with(['.', '@']));
+        names.sort_by_key(|n| n.to_lowercase());
+        names.dedup();
+        let usual = FONTS.iter().filter(|f| f.2 == code).map(|f| (f.1.into(), "Usual".into(), Pick::Font { code, name: f.0.into() }));
+        let rest = names.into_iter().map(|name| (name.clone().into(), "".into(), Pick::Font { code, name }));
+        self.open_choices("Find a font", usual.chain(rest).collect(), None, window, cx);
+    }
+
+    pub fn open_choices(&mut self, hint: &'static str, choices: Vec<Choice>, models: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.palette = None;
+        self.show_palette(window, cx);
+        if let Some(p) = &mut self.palette {
+            p.query.update(cx, |q, cx| q.set_placeholder(hint, window, cx));
+            (p.choices, p.models) = (Some(choices), models);
+        }
+    }
+
+    /// The models of a service came in. Its list may be closed by now.
+    pub fn fill_models(&mut self, id: &str, choices: Vec<Choice>, cx: &mut Context<Self>) {
+        if let Some(p) = self.palette.as_mut().filter(|p| p.models.as_deref() == Some(id)) {
+            p.choices = Some(choices);
+            cx.notify();
+        }
     }
 
     fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -245,7 +282,7 @@ impl App {
         cx.notify();
     }
 
-    fn picks(&self, cx: &gpui::App) -> Vec<(SharedString, SharedString, Pick)> {
+    fn picks(&self, cx: &gpui::App) -> Vec<Choice> {
         let Some(p) = &self.palette else { return vec![] };
         let query = p.query.read(cx).value().to_lowercase();
         let words: Vec<&str> = query.split_whitespace().collect();
@@ -253,6 +290,14 @@ impl App {
             let s = s.to_lowercase();
             words.iter().all(|w| s.contains(w))
         };
+        if let Some(choices) = &p.choices {
+            let mut found: Vec<Choice> = choices.iter().filter(|c| fits(&c.0)).cloned().collect();
+            let typed = p.query.read(cx).value().trim().to_string();
+            if let Some(id) = p.models.clone().filter(|_| !typed.is_empty() && !choices.iter().any(|c| c.0 == typed)) {
+                found.push((format!("Use “{typed}”").into(), "As typed".into(), Pick::Model { id, name: typed }));
+            }
+            return found;
+        }
         let notes = self.notes.iter().filter(|n| fits(&n.title) || !words.is_empty() && fits(&n.id));
         let notes = notes.take(if words.is_empty() { 5 } else { 30 }).map(|n| (n.title.clone().into(), n.folder().to_string().into(), Pick::Note(n.id.clone())));
         let commands = commands().into_iter().filter(|c| fits(c.0)).map(|(name, keys, a)| (name.into(), keys.into(), Pick::Do(a)));
@@ -267,6 +312,10 @@ impl App {
         self.close_palette(window, cx);
         match pick {
             Pick::Note(id) => self.open_note(&id, window, cx),
+            Pick::Font { code, name } => self.change(window, cx, |s| {
+                *(if code { &mut s.editor_font.code_font_family } else { &mut s.editor_font.base_font_family }) = name;
+            }),
+            Pick::Model { id, name } => self.set_model(id, name, window, cx),
             Pick::Theme(name) => self.pick_theme(name, window, cx),
             Pick::Do(command) => {
                 let action = command.action();
@@ -351,6 +400,21 @@ impl App {
 
     // ---- dialogs
 
+    /// Asks for a key, which stays hidden while it is typed.
+    pub fn ask_secret(
+        &mut self,
+        title: &str,
+        hint: &str,
+        ok: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl Fn(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let hint = hint.to_string();
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(hint).masked(true));
+        self.ask_input(title, input, ok, window, cx, then);
+    }
+
     /// Asks for one line of text.
     pub fn ask_text(
         &mut self,
@@ -364,6 +428,18 @@ impl App {
     ) {
         let (hint, start) = (hint.to_string(), start.to_string());
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(hint).default_value(start));
+        self.ask_input(title, input, ok, window, cx, then);
+    }
+
+    fn ask_input(
+        &mut self,
+        title: &str,
+        input: Entity<InputState>,
+        ok: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl Fn(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
+    ) {
         let (title, app) = (SharedString::from(title.to_string()), cx.entity());
         let then = std::rc::Rc::new(then);
         let first = Cell::new(true);
@@ -434,49 +510,6 @@ impl App {
         }
     }
 
-    fn ask_ai_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.open.is_none() {
-            return;
-        }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("What should change in this note?"));
-        let app = cx.entity();
-        let first = Cell::new(true);
-        window.open_dialog(cx, move |dialog, window, cx| {
-            if first.replace(false) {
-                input.focus_handle(cx).focus(window, cx);
-            }
-            let helper = app.read(cx).helper;
-            let muted = cx.theme().muted_foreground;
-            let choices = h_flex().gap_1().children(Helper::ALL.map(|h| {
-                let app = app.clone();
-                Button::new(h.name()).small().label(h.name()).selected(h == helper).on_click(move |_, _, cx| {
-                    app.update(cx, |t, cx| {
-                        t.helper = h;
-                        cx.notify();
-                    })
-                })
-            }));
-            let about = match helper {
-                Helper::Ollama => "The note stays on this computer.",
-                _ => "The whole note is sent to this service through its own command line tool.",
-            };
-            let (app, input) = (app.clone(), input.clone());
-            dialog
-                .w(px(520.))
-                .title("Edit note with AI")
-                .child(v_flex().gap_3().child(Input::new(&input)).child(choices).child(div().text_xs().text_color(muted).child(about)))
-                .footer(buttons("Change note", false))
-                .on_ok(move |_, window, cx| {
-                    let text = input.read(cx).value().trim().to_string();
-                    if text.is_empty() {
-                        return false;
-                    }
-                    app.update(cx, |t, cx| t.ask_ai(text, window, cx));
-                    true
-                })
-        });
-    }
-
     pub fn ask_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (range, text, url) = {
             let b = &self.editor.read(cx).buffer;
@@ -520,7 +553,7 @@ impl App {
     }
 }
 
-fn buttons(ok: &'static str, danger: bool) -> DialogFooter {
+pub fn buttons(ok: &'static str, danger: bool) -> DialogFooter {
     let button = Button::new("ok").label(ok);
     DialogFooter::new()
         .child(div().child(DialogClose::new().trigger(|b| b.label("Cancel"))))

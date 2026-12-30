@@ -5,7 +5,8 @@ use crate::{
     look::{color, Look},
     themes,
     panels::{Ask, Find, Palette},
-    run::{self, Git, Helper},
+    keys::Keys,
+    run::{self, Git},
     settings_page::Page,
     sidebar::Row,
 };
@@ -92,13 +93,15 @@ pub struct App {
     pub selected_folder: String,
 
     pub page: Option<Page>,
+    /// The settings page, so that shortcuts work there too.
+    pub page_focus: FocusHandle,
     pub find: Option<Find>,
     pub palette: Option<Palette>,
     pub git: Git,
     pub busy: Option<SharedString>,
     pub focus_mode: bool,
     pub source: bool,
-    pub helper: Helper,
+    pub keys: Keys,
     pub resizing: Option<Pixels>,
 
     /// A failure to report once a window is at hand.
@@ -142,6 +145,7 @@ impl App {
             true
         });
         let mut app = App {
+            keys: Keys::load(&data),
             data,
             config,
             settings,
@@ -159,13 +163,13 @@ impl App {
             list_scroll: gpui_component::VirtualListScrollHandle::new(),
             selected_folder: String::new(),
             page: None,
+            page_focus: cx.focus_handle(),
             find: None,
             palette: None,
             git: Git::default(),
             busy: None,
             focus_mode: false,
             source: false,
-            helper: Helper::Claude,
             resizing: None,
             trouble: None,
             saving: None,
@@ -203,8 +207,10 @@ impl App {
         window.push_notification(Notification::error(format!("{what}: {e}")), cx);
     }
 
+    /// Puts the keyboard into the note, or into the settings when they are shown.
     pub fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.editor.read(cx).focus.clone(), cx);
+        let focus = if self.page.is_some() { &self.page_focus } else { &self.editor.read(cx).focus };
+        window.focus(&focus.clone(), cx);
     }
 
     pub fn text(&self, cx: &gpui::App) -> String {
@@ -428,7 +434,7 @@ impl App {
         let raw = self.source;
         self.editor.update(cx, |e, cx| e.open(&text.text, base, raw, cx));
         self.open = Some(Open { place, saved: text.text, crlf: text.crlf });
-        self.page = None;
+        self.leave_settings(window, cx);
         self.find = None;
         window.set_window_title(&format!("{} - Mrkdwn", self.title(cx)));
         self.arrange(cx);
@@ -452,7 +458,7 @@ impl App {
 
     pub fn open_note(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.note_id() == Some(id) {
-            self.page = None;
+            self.leave_settings(window, cx);
             return cx.notify();
         }
         let id = &self.save_now(cx).filter(|(old, _)| old == id).map_or(id.to_string(), |(_, new)| new);
@@ -963,26 +969,6 @@ impl App {
         self.work("Sync", window, cx, move || run::sync(&root, &git), |t, s, w, cx| t.say(s, w, cx));
     }
 
-    pub fn ask_ai(&mut self, request: String, window: &mut Window, cx: &mut Context<Self>) {
-        let (helper, model, note) = (self.helper, self.settings.ollama_model.clone(), self.text(cx));
-        let place = self.open.as_ref().map(|o| o.place.clone());
-        let before = note.clone();
-        self.work(
-            &format!("{} edit", helper.name()),
-            window,
-            cx,
-            move || run::edit(helper, &model, &note, &request),
-            move |this, new, window, cx| {
-                if this.open.as_ref().map(|o| &o.place) != place.as_ref() || this.text(cx) != before {
-                    clip::put(&new, None, &new).ok();
-                    return this.say("The note changed meanwhile, so I left it alone. The answer is on the clipboard.", window, cx);
-                }
-                this.editor.update(cx, |e, cx| e.act(cx, |b| b.reload(&new)));
-                this.say("Note changed. Ctrl+Z brings the old text back.", window, cx);
-            },
-        );
-    }
-
     // ---- find in note
 
     pub fn refind(&mut self, cx: &mut Context<Self>) {
@@ -1061,7 +1047,7 @@ impl App {
                         .menu("Export web page…", Box::new(ExportHtml))
                         .menu("Export Markdown…", Box::new(ExportMarkdown))
                 }).into_any_element()))
-                .child(solid(icon("settings", IconName::Settings, "Settings (Ctrl+,)").on_click(cx.listener(|t, _, _, cx| t.toggle_settings(cx))).into_any_element())),
+                .child(solid(icon("settings", IconName::Settings, "Settings (Ctrl+,)").on_click(cx.listener(|t, _, w, cx| t.toggle_settings(w, cx))).into_any_element())),
         )
     }
 
@@ -1126,8 +1112,15 @@ impl App {
         cx.notify();
     }
 
-    pub fn toggle_settings(&mut self, cx: &mut Context<Self>) {
+    fn leave_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page.take().is_some() {
+            self.focus_editor(window, cx);
+        }
+    }
+
+    pub fn toggle_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.page = if self.page.is_some() { None } else { Some(Page::General) };
+        self.focus_editor(window, cx);
         cx.notify();
     }
 
@@ -1256,8 +1249,8 @@ impl Render for App {
             ToggleSidebar => |t, w, cx| t.toggle_sidebar(w, cx),
             ToggleSource => |t, _w, cx| t.toggle_source(cx),
             FocusMode => |t, _w, cx| { t.focus_mode = !t.focus_mode; cx.notify() },
-            ShowSettings => |t, _w, cx| t.toggle_settings(cx),
-            ShowShortcuts => |t, _w, cx| { t.page = Some(Page::Shortcuts); cx.notify() },
+            ShowSettings => |t, w, cx| t.toggle_settings(w, cx),
+            ShowShortcuts => |t, w, cx| { t.page = Some(Page::Shortcuts); t.focus_editor(w, cx); cx.notify() },
             ZoomIn => |t, w, cx| t.zoom(0.1, w, cx),
             ZoomOut => |t, w, cx| t.zoom(-0.1, w, cx),
             ZoomReset => |t, w, cx| t.zoom(0., w, cx),
@@ -1323,16 +1316,20 @@ pub fn dark(settings: &Settings, window: &Window) -> bool {
 fn look(settings: &Settings, dark: bool) -> Look {
     let theme = themes::find(if dark { &settings.theme.dark } else { &settings.theme.light }, dark);
     let mono = if cfg!(windows) { "Consolas" } else { "DejaVu Sans Mono" };
+    let mono = Some(settings.editor_font.code_font_family.as_str()).filter(|f| !f.is_empty()).unwrap_or(mono);
     let font = match settings.editor_font.base_font_family.as_str() {
         "serif" if cfg!(windows) => "Georgia",
         "serif" => "DejaVu Serif",
         "monospace" => mono,
-        _ if cfg!(windows) => "Segoe UI",
-        _ => "Inter",
+        "system-sans" if cfg!(windows) => "Segoe UI",
+        "system-sans" => "Inter",
+        name => name,
     };
     Look {
-        font: font.into(),
-        mono: mono.into(),
+        font: font.to_string().into(),
+        weight: FontWeight(settings.editor_font.base_font_weight),
+        mono: mono.to_string().into(),
+        mono_weight: FontWeight(settings.editor_font.code_font_weight),
         size: settings.editor_font.base_font_size * settings.interface_zoom,
         line_height: settings.editor_font.line_height,
         theme,
