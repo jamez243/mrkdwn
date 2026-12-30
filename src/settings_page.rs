@@ -8,6 +8,7 @@ use gpui_component::{
     switch::Switch,
     v_flex, ActiveTheme, Selectable, Sizable,
 };
+use crate::{app, look::color, themes};
 use mrkdwn_core::store::Settings;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -84,6 +85,52 @@ impl App {
         }))
     }
 
+    /// Small pictures of the light or the dark themes. A click picks one and shows it.
+    fn themes(&self, title: &'static str, dark: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let chosen = &self.settings.theme;
+        let now = themes::find(if dark { &chosen.dark } else { &chosen.light }, dark).name;
+        let ring = cx.theme().foreground;
+        let cards = themes::THEMES.iter().filter(|t| t.dark == dark).map(|t| {
+            let on = t.name == now;
+            let dots = t.code.iter().take(4).map(|c| div().size(px(8.)).rounded_full().bg(color(*c)));
+            let picture = h_flex()
+                .h(px(52.))
+                .rounded(px(6.))
+                .overflow_hidden()
+                .border_2()
+                .border_color(if on { ring } else { color(t.border) })
+                .bg(color(t.back))
+                .child(div().w(px(22.)).h_full().bg(color(t.side)).border_r_1().border_color(color(t.border)))
+                .child(v_flex().flex_1().px_2().gap_1().child(div().text_sm().font_weight(FontWeight::BOLD).text_color(color(t.text)).child("Aa")).child(h_flex().gap_1().children(dots)));
+            v_flex()
+                .id(t.name)
+                .w(px(116.))
+                .gap_1()
+                .cursor_pointer()
+                .child(picture)
+                .child(div().text_xs().text_center().when(on, |d| d.font_weight(FontWeight::BOLD)).child(t.name))
+                .on_click(cx.listener(move |app, _, w, cx| app.pick_theme(t.name, w, cx)))
+        });
+        v_flex()
+            .py_3()
+            .gap_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(div().text_sm().child(title))
+            .child(h_flex().flex_wrap().gap_3().children(cards))
+    }
+
+    pub fn pick_theme(&mut self, name: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let dark = themes::THEMES.iter().any(|t| t.name == name && t.dark);
+        let shown = app::dark(&self.settings, window) == dark;
+        self.change(window, cx, |s| {
+            *(if dark { &mut s.theme.dark } else { &mut s.theme.light }) = name.into();
+            if !shown {
+                s.theme.mode = if dark { "dark" } else { "light" }.into();
+            }
+        });
+    }
+
     /// A number with smaller and bigger buttons.
     fn stepper(&self, id: &'static str, text: String, cx: &mut Context<Self>, step: fn(&mut Settings, f32)) -> impl IntoElement + use<> {
         h_flex()
@@ -143,7 +190,9 @@ impl App {
                     Switch::new("plain").checked(s.copy_as_plain_text).on_change(cx.listener(|t, on: &bool, w, cx| t.change(w, cx, |s| s.copy_as_plain_text = *on))),
                     cx,
                 ))
-                .child(self.line("Theme", "", self.choice("theme", &[("system", "System"), ("light", "Light"), ("dark", "Dark")], &s.theme.mode, cx, |s, v| s.theme.mode = v.into()), cx))
+                .child(self.line("Mode", "", self.choice("theme", &[("system", "System"), ("light", "Light"), ("dark", "Dark")], &s.theme.mode, cx, |s, v| s.theme.mode = v.into()), cx))
+                .child(self.themes("Light colors", false, cx))
+                .child(self.themes("Dark colors", true, cx))
                 .child(self.line(
                     "Font",
                     "",
@@ -221,7 +270,7 @@ impl App {
                 .child(img("icon.svg").size(px(72.)))
                 .child(div().text_lg().font_weight(FontWeight::BOLD).child(concat!("Mrkdwn ", env!("CARGO_PKG_VERSION"))))
                 .child("Markdown notes in plain files, in a window written in Rust.")
-                .child(div().text_color(muted).child("Made after Scratch by Eric Li, which has the MIT licence. Mrkdwn does not update itself."))
+                .child(div().text_color(muted).child("Made after Scratch by Eric Li, which has the MIT license. Mrkdwn does not update itself."))
                 .child(h_flex().gap_2().pt_2().child(Button::new("code").small().outline().label("Source code").on_click(|_, _, cx| cx.open_url("https://github.com/jamez243/scratchme/tree/mrkdwn"))).child(
                     Button::new("scratch").small().outline().label("Scratch").on_click(|_, _, cx| cx.open_url("https://github.com/erictli/scratch")),
                 )),

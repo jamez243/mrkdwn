@@ -3698,7 +3698,7 @@ dependencies = [
 
 [[package]]
 name = "mrkdwn"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3725,7 +3725,7 @@ dependencies = [
 
 [[package]]
 name = "mrkdwn-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "pulldown-cmark",

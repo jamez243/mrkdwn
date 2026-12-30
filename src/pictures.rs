@@ -1,4 +1,5 @@
 //! Pictures in a note: image files, formulas and diagrams.
+use crate::themes::Colors;
 use crate::look::Look;
 use gpui::*;
 use smallvec::SmallVec;
@@ -16,7 +17,7 @@ pub struct Picture {
 pub enum Source {
     File(std::path::PathBuf),
     Math { tex: String, color: [u8; 3], size: u32 },
-    Diagram { code: String, dark: bool },
+    Diagram { code: String, theme: &'static Colors },
 }
 
 /// Runs off the main thread.
@@ -24,7 +25,7 @@ pub fn draw(source: &Source, scale: f32, svg: &SvgRenderer) -> anyhow::Result<Pi
     match source {
         Source::File(path) => file(path, scale, svg),
         Source::Math { tex, color, size } => vector(&math(tex, *color, *size as f64)?, scale, svg),
-        Source::Diagram { code, dark } => vector(&diagram(code, *dark)?, scale, svg),
+        Source::Diagram { code, theme } => vector(&diagram(code, theme)?, scale, svg),
     }
 }
 
@@ -68,12 +69,12 @@ fn math(tex: &str, color: [u8; 3], size: f64) -> anyhow::Result<String> {
     Ok(ratex_svg::render_to_svg(&list, &options))
 }
 
-fn diagram(code: &str, dark: bool) -> anyhow::Result<String> {
+fn diagram(code: &str, theme: &Colors) -> anyhow::Result<String> {
     use mermaid_rs_renderer as mermaid;
     let mut options = mermaid::RenderOptions::default();
     let t = &mut options.theme;
-    let (back, box_, line, text) =
-        if dark { ("#161413", "#292524", "#a8a29e", "#fafaf9") } else { ("#ffffff", "#f5f5f4", "#78716c", "#1c1917") };
+    let [back, box_, line, text] = [theme.back, theme.panel, theme.muted, theme.text].map(|c| format!("#{c:06x}"));
+    let [back, box_, line, text] = [&back, &box_, &line, &text];
     for (slot, value) in [
         (&mut t.background, back),
         (&mut t.primary_color, box_),

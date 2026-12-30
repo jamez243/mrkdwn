@@ -3,7 +3,7 @@ Unicode true
 !include MUI2.nsh
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Mrkdwn"
 !ifndef VERSION
-  !define VERSION "1.0.0"
+  !define VERSION "1.0.1"
 !endif
 
 Name "Mrkdwn"
@@ -28,7 +28,7 @@ VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "Mrkdwn"
 VIAddVersionKey "FileDescription" "Mrkdwn setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "MIT licence"
+VIAddVersionKey "LegalCopyright" "MIT license"
 
 Section "Mrkdwn" Main
   SectionIn RO

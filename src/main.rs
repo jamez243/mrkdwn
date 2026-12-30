@@ -11,6 +11,7 @@ mod pictures;
 mod run;
 mod settings_page;
 mod sidebar;
+mod themes;
 
 use gpui::*;
 use mrkdwn_core::store::Config;

@@ -99,7 +99,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("Numbered list", "List with numbers"),
     ("Task list", "List with check boxes"),
     ("Quote", "Quoted text"),
-    ("Code block", "Code with colours"),
+    ("Code block", "Code with colors"),
     ("Table", "Rows and columns"),
     ("Image", "Add a picture file"),
     ("Math", "Formula in LaTeX"),
@@ -309,7 +309,7 @@ impl Editor {
                 let source = match &group.kind {
                     _ if open || body.trim().is_empty() => None,
                     GroupKind::Math => Some(pictures::math_source(&body, &look)),
-                    GroupKind::Code(l) if l == "mermaid" => Some(Source::Diagram { code: body.clone(), dark: look.dark }),
+                    GroupKind::Code(l) if l == "mermaid" => Some(Source::Diagram { code: body.clone(), theme: look.theme }),
                     _ => None,
                 };
                 let drawn = source.and_then(|s| self.picture(s, window, cx));

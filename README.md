@@ -4,7 +4,7 @@
 
 A small notes app for plain Markdown files, written in Rust from the core to the window. It has no web view.
 
-Mrkdwn is modelled on [Scratch](https://github.com/erictli/scratch) by Eric Li (MIT licence). It shares no code with it: the editor, the window and the file handling are new.
+Mrkdwn is modelled on [Scratch](https://github.com/erictli/scratch) by Eric Li (MIT license). It shares no code with it: the editor, the window and the file handling are new.
 
 ## What it does
 
@@ -13,7 +13,8 @@ Mrkdwn is modelled on [Scratch](https://github.com/erictli/scratch) by Eric Li (
 - **Copies without Markdown symbols** if you turn that on in Settings, Editor. Apps that take formatted text, such as Word, still get headings, bold and lists.
 - Tables, task lists, coloured code, pictures, formulas (`$$`) and Mermaid diagrams.
 - Links between notes with `[[`, blocks with `/`, commands with Ctrl+P.
-- Folders, pins, search, find and replace, Markdown source, focus mode, light and dark themes.
+- Folders, pins, search, find and replace, Markdown source, focus mode.
+- 16 color themes, light and dark, in Settings, Editor. Ctrl+P and "theme" finds them too.
 - Git: commit and sync the notes folder.
 - AI edits through the command line tools of Claude, Codex, OpenCode or Ollama. The tool gets the text of the note and does not touch your files. Ctrl+Z undoes the change.
 

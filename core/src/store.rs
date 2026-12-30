@@ -394,6 +394,9 @@ pub struct Settings {
 #[serde(default)]
 pub struct ThemeChoice {
     pub mode: String,
+    /// Names of the themes for the light and the dark mode.
+    pub light: String,
+    pub dark: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -406,7 +409,7 @@ pub struct FontChoice {
 
 impl Default for ThemeChoice {
     fn default() -> Self {
-        ThemeChoice { mode: "system".into() }
+        ThemeChoice { mode: "system".into(), light: "Paper".into(), dark: "Charcoal".into() }
     }
 }
 

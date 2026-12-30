@@ -41,6 +41,7 @@ pub enum Ask {
 enum Pick {
     Note(String),
     Do(Box<dyn FnCommand>),
+    Theme(&'static str),
 }
 
 /// An action that can be copied.
@@ -255,7 +256,10 @@ impl App {
         let notes = self.notes.iter().filter(|n| fits(&n.title) || !words.is_empty() && fits(&n.id));
         let notes = notes.take(if words.is_empty() { 5 } else { 30 }).map(|n| (n.title.clone().into(), n.folder().to_string().into(), Pick::Note(n.id.clone())));
         let commands = commands().into_iter().filter(|c| fits(c.0)).map(|(name, keys, a)| (name.into(), keys.into(), Pick::Do(a)));
-        notes.chain(commands).collect()
+        let themes = crate::themes::THEMES.iter().filter(|_| !words.is_empty());
+        let themes = themes.map(|t| (format!("Theme: {}", t.name), t)).filter(|(name, _)| fits(name));
+        let themes = themes.map(|(name, t)| (name.into(), if t.dark { "Dark" } else { "Light" }.into(), Pick::Theme(t.name)));
+        notes.chain(commands).chain(themes).collect()
     }
 
     fn pick_at(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -263,6 +267,7 @@ impl App {
         self.close_palette(window, cx);
         match pick {
             Pick::Note(id) => self.open_note(&id, window, cx),
+            Pick::Theme(name) => self.pick_theme(name, window, cx),
             Pick::Do(command) => {
                 let action = command.action();
                 window.defer(cx, move |window, cx| window.dispatch_action(action, cx));

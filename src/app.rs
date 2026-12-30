@@ -2,7 +2,8 @@
 use crate::{
     clip,
     editor::{self, Editor},
-    look::Look,
+    look::{color, Look},
+    themes,
     panels::{Ask, Find, Palette},
     run::{self, Git, Helper},
     settings_page::Page,
@@ -244,7 +245,7 @@ impl App {
     pub fn apply_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let dark = dark(&self.settings, window);
         let look = look(&self.settings, dark);
-        paint_theme(dark, &look, cx);
+        paint_theme(&look, cx);
         window.set_rem_size(px(16. * self.settings.interface_zoom));
         let plain = self.settings.copy_as_plain_text;
         self.editor.update(cx, |e, cx| {
@@ -1023,14 +1024,17 @@ impl App {
     fn top_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let muted = cx.theme().muted_foreground;
         let icon = |id: &'static str, icon: IconName, tip: &'static str| Button::new(id).ghost().small().icon(icon).tooltip(tip);
+        // Windows treats the bar as a handle to move the window. This keeps the
+        // place under a button out of it, or the button never gets the click.
+        let solid = |button: AnyElement| div().flex_none().occlude().child(button);
         let has_note = self.open.is_some();
         TitleBar::new().child(
             h_flex()
                 .w_full()
                 .gap_1()
                 .pr_2()
-                .child(icon("side", IconName::PanelLeft, "Notes list (Ctrl+\\)").on_click(cx.listener(|t, _, w, cx| t.toggle_sidebar(w, cx))))
-                .child(icon("new", IconName::SquarePen, "New note (Ctrl+N)").on_click(cx.listener(|t, _, w, cx| t.new_note(w, cx))))
+                .child(solid(icon("side", IconName::PanelLeft, "Notes list (Ctrl+\\)").on_click(cx.listener(|t, _, w, cx| t.toggle_sidebar(w, cx))).into_any_element()))
+                .child(solid(icon("new", IconName::SquarePen, "New note (Ctrl+N)").on_click(cx.listener(|t, _, w, cx| t.new_note(w, cx))).into_any_element()))
                 .child(
                     div()
                         .flex_1()
@@ -1041,13 +1045,14 @@ impl App {
                         .text_color(muted)
                         .child(self.busy.as_ref().map_or_else(|| self.title(cx), |b| format!("{b} is running…"))),
                 )
-                .child(
+                .child(solid(
                     icon("source", IconName::CodeXml, "Markdown source (Ctrl+Shift+M)")
                         .selected(self.source)
                         .disabled(!has_note)
-                        .on_click(cx.listener(|t, _, _, cx| t.toggle_source(cx))),
-                )
-                .child(icon("share", IconName::Copy, "Copy or export").disabled(!has_note).dropdown_menu(|menu, _, _| {
+                        .on_click(cx.listener(|t, _, _, cx| t.toggle_source(cx)))
+                        .into_any_element(),
+                ))
+                .child(solid(icon("share", IconName::Copy, "Copy or export").disabled(!has_note).dropdown_menu(|menu, _, _| {
                     menu.menu("Copy without symbols", Box::new(CopyNotePlain))
                         .menu("Copy with formatting", Box::new(CopyNoteFormatted))
                         .menu("Copy as Markdown", Box::new(CopyNoteMarkdown))
@@ -1055,8 +1060,8 @@ impl App {
                         .menu("Print or save as PDF…", Box::new(Print))
                         .menu("Export web page…", Box::new(ExportHtml))
                         .menu("Export Markdown…", Box::new(ExportMarkdown))
-                }))
-                .child(icon("settings", IconName::Settings, "Settings (Ctrl+,)").on_click(cx.listener(|t, _, _, cx| t.toggle_settings(cx)))),
+                }).into_any_element()))
+                .child(solid(icon("settings", IconName::Settings, "Settings (Ctrl+,)").on_click(cx.listener(|t, _, _, cx| t.toggle_settings(cx))).into_any_element())),
         )
     }
 
@@ -1307,7 +1312,7 @@ impl Render for App {
 
 // ---- looks
 
-fn dark(settings: &Settings, window: &Window) -> bool {
+pub fn dark(settings: &Settings, window: &Window) -> bool {
     match settings.theme.mode.as_str() {
         "dark" => true,
         "light" => false,
@@ -1316,9 +1321,7 @@ fn dark(settings: &Settings, window: &Window) -> bool {
 }
 
 fn look(settings: &Settings, dark: bool) -> Look {
-    let (text, muted, border, panel) =
-        if dark { (0xfafaf9, 0xa8a29e, 0x3a3634, 0x24211f) } else { (0x1c1917, 0x78716c, 0xe3e1df, 0xf5f5f4) };
-    let color = |c: u32| Hsla::from(rgb(c));
+    let theme = themes::find(if dark { &settings.theme.dark } else { &settings.theme.light }, dark);
     let mono = if cfg!(windows) { "Consolas" } else { "DejaVu Sans Mono" };
     let font = match settings.editor_font.base_font_family.as_str() {
         "serif" if cfg!(windows) => "Georgia",
@@ -1332,52 +1335,51 @@ fn look(settings: &Settings, dark: bool) -> Look {
         mono: mono.into(),
         size: settings.editor_font.base_font_size * settings.interface_zoom,
         line_height: settings.editor_font.line_height,
-        dark,
-        text: color(text),
-        muted: color(muted),
-        border: color(border),
-        panel: color(panel),
-        accent: color(if dark { 0xe7e5e4 } else { 0x44403c }),
-        selection: Hsla::from(rgb(if dark { 0x854d0e } else { 0xfde68a })).opacity(if dark { 0.6 } else { 0.75 }),
-        found: Hsla::from(rgb(if dark { 0xca8a04 } else { 0xfacc15 })).opacity(0.75),
+        theme,
+        text: color(theme.text),
+        muted: color(theme.muted),
+        border: color(theme.border),
+        panel: color(theme.panel),
+        accent: color(theme.accent),
+        selection: color(theme.select),
+        found: color(theme.found).opacity(0.75),
     }
 }
 
 /// Gives the buttons, menus and boxes the same colours as the note.
-fn paint_theme(dark: bool, look: &Look, cx: &mut gpui::App) {
-    Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, None, cx);
-    let (back, side, hover) = if dark { (0x161413, 0x0e0c0b, 0x2c2826) } else { (0xffffff, 0xfafaf9, 0xeeecea) };
-    let c = |v: u32| Hsla::from(rgb(v));
+fn paint_theme(look: &Look, cx: &mut gpui::App) {
+    let theme = look.theme;
+    Theme::change(if theme.dark { ThemeMode::Dark } else { ThemeMode::Light }, None, cx);
     let look = look.clone();
     Theme::update(cx, |t| {
-        t.background = c(back);
+        t.background = color(theme.back);
         t.foreground = look.text;
-        t.popover = c(if dark { 0x1f1c1a } else { 0xffffff });
+        t.popover = color(if theme.dark { theme.panel } else { theme.back });
         t.popover_foreground = look.text;
         t.muted = look.panel;
         t.muted_foreground = look.muted;
         t.border = look.border;
         t.input = look.border;
-        t.accent = c(hover);
+        t.accent = color(theme.hover);
         t.accent_foreground = look.text;
-        t.primary = look.text;
-        t.primary_foreground = c(back);
-        t.primary_hover = look.text.opacity(0.85);
-        t.primary_active = look.text.opacity(0.75);
+        t.primary = look.accent;
+        t.primary_foreground = color(theme.back);
+        t.primary_hover = look.accent.opacity(0.85);
+        t.primary_active = look.accent.opacity(0.75);
         t.secondary = look.panel;
         t.secondary_foreground = look.text;
-        t.secondary_hover = c(hover);
+        t.secondary_hover = color(theme.hover);
         t.secondary_active = look.border;
-        t.sidebar = c(side);
+        t.sidebar = color(theme.side);
         t.sidebar_foreground = look.text;
         t.sidebar_border = look.border;
-        t.title_bar = c(side);
+        t.title_bar = color(theme.side);
         t.title_bar_border = look.border;
         t.selection = look.selection;
         t.ring = look.muted;
         t.caret = look.text;
-        t.list_hover = c(hover);
-        t.link = look.text;
+        t.list_hover = color(theme.hover);
+        t.link = look.accent;
         t.radius = px(6.);
     });
 }
