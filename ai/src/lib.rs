@@ -137,7 +137,8 @@ fn at_home(host: &str) -> bool {
 /// The names of the models the service offers, sorted.
 pub fn models(id: &str, server: &Server, key: &str) -> Result<Vec<String>, String> {
     let path = if id == CLAUDE { "models?limit=1000" } else { "models" };
-    let answer = call(id, server, key, path, None, Duration::from_secs(20))?;
+    // Unsloth Studio can take many seconds, as it looks through its folders.
+    let answer = call(id, server, key, path, None, Duration::from_secs(60))?;
     // Together gives a bare list, the others wrap it.
     let list = answer.as_array().or(answer["data"].as_array()).ok_or("The server gave no list of models")?;
     let mut names: Vec<String> = list.iter().filter_map(|m| m["id"].as_str()).map(|n| n.trim_start_matches("models/").to_string()).collect();

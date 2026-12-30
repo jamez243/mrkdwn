@@ -367,6 +367,8 @@ impl App {
                     .on_click(cx.listener(move |t, _, w, cx| t.pick_at(n, w, cx)))
             }),
         );
+        let waiting = p.models.is_some() && p.choices.as_ref().is_some_and(Vec::is_empty) && self.busy.is_some();
+        let wait = div().px_4().pb_3().text_sm().text_color(theme.muted_foreground).child("Asking the server for its models…");
         let shade = theme.overlay;
         Some(
             div()
@@ -393,7 +395,8 @@ impl App {
                         .capture_key_down(cx.listener(Self::palette_key))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(div().p_2().border_b_1().border_color(theme.border).child(Input::new(&p.query).appearance(false)))
-                        .child(list),
+                        .child(list)
+                        .when(waiting, |d| d.child(wait)),
                 ),
         )
     }
